@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/CliMessenger.Tests/CliMessenger.Tests.csproj" />
+  </Folder>
+  <Project Path="CliMessenger.csproj" />
+</Solution>
