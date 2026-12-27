@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using CliMessenger.Chat;
 using CliMessenger.Configuration;
 using CliMessenger.Networking;
@@ -39,43 +40,87 @@ public static class Program
         };
         Console.CancelKeyPress += cancelHandler;
 
-        ChatConnection? unownedConnection = null;
+        IChatConnection? unownedConnection = null;
         try
         {
-            ChatConnection connection;
-            string peerNick;
+            ConnectedPeer connected;
 
-            if (options.IsHost)
+            if (options.IsRelay)
             {
-                using var server = new TcpChatServer(options.Address, options.Port);
-                int boundPort = server.Start();
-                Console.WriteLine($"* Listening on {FormatEndpoint(options.Address, boundPort)} as {options.Nick}. Waiting for peer...");
-                connection = await server.AcceptAsync(shutdownCts.Token).ConfigureAwait(false);
-                unownedConnection = connection;
-                Console.WriteLine("* Peer connected. Performing handshake...");
-                peerNick = await ChatHandshake.RunHostAsync(connection, options.Nick, shutdownCts.Token).ConfigureAwait(false);
+                if (options.RelayUri!.Scheme == "ws" && !IsLoopbackHost(options.RelayUri.Host))
+                {
+                    Console.WriteLine("* Warning: unencrypted ws:// relay connection. Use wss:// over the Internet.");
+                }
+
+                string? password = ReadRoomPassword(options.RoomName!);
+                if (password is null)
+                {
+                    Console.WriteLine("* Cancelled.");
+                    return 0;
+                }
+
+                if (!RoomCredentials.IsValidPassword(password, out string passwordError))
+                {
+                    Console.Error.WriteLine($"Error: {passwordError}");
+                    return 2;
+                }
+
+                connected = await ChatConnector.ConnectRelayAsync(
+                    options.RelayUri,
+                    options.RoomName!,
+                    password,
+                    options.Nick,
+                    state =>
+                    {
+                        switch (state)
+                        {
+                            case RelayConnectionState.DerivingKey:
+                                Console.WriteLine("* Preparing room credentials...");
+                                break;
+                            case RelayConnectionState.Connecting:
+                                Console.WriteLine($"* Connecting to relay {options.RelayUri}...");
+                                break;
+                            case RelayConnectionState.WaitingForPeer:
+                                Console.WriteLine($"* Waiting for peer in room '{options.RoomName}'...");
+                                break;
+                            case RelayConnectionState.Handshaking:
+                                Console.WriteLine("* Peer joined. Performing handshake...");
+                                break;
+                        }
+                    },
+                    shutdownCts.Token).ConfigureAwait(false);
+            }
+            else if (options.IsHost)
+            {
+                connected = await ChatConnector.HostTcpAsync(
+                    options.Address,
+                    options.Port,
+                    options.Nick,
+                    boundPort => Console.WriteLine($"* Listening on {FormatEndpoint(options.Address, boundPort)} as {options.Nick}. Waiting for peer..."),
+                    () => Console.WriteLine("* Peer connected. Performing handshake..."),
+                    shutdownCts.Token).ConfigureAwait(false);
             }
             else
             {
                 Console.WriteLine($"* Connecting to {FormatEndpoint(options.Address, options.Port)} as {options.Nick}...");
-                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownCts.Token);
-                connectCts.CancelAfter(TimeSpan.FromSeconds(ProtocolConstants.HandshakeTimeoutSeconds));
                 try
                 {
-                    connection = await TcpChatTransport.ConnectAsync(options.Address, options.Port, connectCts.Token).ConfigureAwait(false);
+                    connected = await ChatConnector.ConnectTcpAsync(
+                        options.Address,
+                        options.Port,
+                        options.Nick,
+                        shutdownCts.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (!shutdownCts.IsCancellationRequested)
+                catch (TimeoutException)
                 {
                     Console.Error.WriteLine($"Error: Connection to {FormatEndpoint(options.Address, options.Port)} timed out.");
                     return 1;
                 }
-
-                unownedConnection = connection;
-                peerNick = await ChatHandshake.RunClientAsync(connection, options.Nick, shutdownCts.Token).ConfigureAwait(false);
             }
 
+            unownedConnection = connected.Connection;
             var history = new HistoryStore(options.DataDirectory, options.Nick);
-            await using var session = new ChatSession(connection, options.Nick, peerNick);
+            await using var session = new ChatSession(connected.Connection, options.Nick, connected.PeerNick);
             unownedConnection = null;
 
             var ui = new ConsoleUi(session, history);
@@ -123,6 +168,59 @@ public static class Program
                 await unownedConnection.DisposeAsync().ConfigureAwait(false);
             }
         }
+    }
+
+    private static string? ReadRoomPassword(string roomName)
+    {
+        string? envPassword = Environment.GetEnvironmentVariable("CLIMES_ROOM_PASSWORD");
+        if (!string.IsNullOrEmpty(envPassword))
+        {
+            return envPassword;
+        }
+
+        Console.Write($"Room password for '{roomName}': ");
+        if (Console.IsInputRedirected)
+        {
+            return Console.In.ReadLine();
+        }
+
+        var buffer = new StringBuilder();
+        while (true)
+        {
+            ConsoleKeyInfo key = Console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Enter)
+            {
+                Console.WriteLine();
+                return buffer.ToString();
+            }
+
+            if (key.Key == ConsoleKey.Backspace)
+            {
+                if (buffer.Length > 0)
+                {
+                    buffer.Length--;
+                }
+
+                continue;
+            }
+
+            if ((key.Key == ConsoleKey.C && (key.Modifiers & ConsoleModifiers.Control) != 0) || key.KeyChar == '\u0003')
+            {
+                Console.WriteLine();
+                return null;
+            }
+
+            if (key.KeyChar != '\0' && !char.IsControl(key.KeyChar))
+            {
+                buffer.Append(key.KeyChar);
+            }
+        }
+    }
+
+    private static bool IsLoopbackHost(string host)
+    {
+        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || (IPAddress.TryParse(host, out IPAddress? ip) && IPAddress.IsLoopback(ip));
     }
 
     private static string FormatEndpoint(IPAddress address, int port)

@@ -15,6 +15,7 @@ public sealed record HistoryLoadResult(IReadOnlyList<ChatMessage> Messages, int 
 public sealed class HistoryStore
 {
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+    private static readonly HistoryJsonContext JsonContext = new(JsonOptions);
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly object _gate = new();
@@ -35,7 +36,7 @@ public sealed class HistoryStore
     public void Append(ChatMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        string line = JsonSerializer.Serialize(message, JsonOptions);
+        string line = JsonSerializer.Serialize(message, JsonContext.ChatMessage);
 
         lock (_gate)
         {
@@ -72,7 +73,7 @@ public sealed class HistoryStore
                 ChatMessage? message;
                 try
                 {
-                    message = JsonSerializer.Deserialize<ChatMessage>(line, JsonOptions);
+                    message = JsonSerializer.Deserialize(line, JsonContext.ChatMessage);
                 }
                 catch (JsonException)
                 {
@@ -177,4 +178,9 @@ public sealed class HistoryStore
 
         return Path.Combine(appData, "CliMessenger");
     }
+}
+
+[JsonSerializable(typeof(ChatMessage))]
+internal sealed partial class HistoryJsonContext : JsonSerializerContext
+{
 }

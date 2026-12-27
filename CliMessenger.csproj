@@ -10,9 +10,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="tests/**/*.cs" />
-    <EmbeddedResource Remove="tests/**/*" />
-    <None Remove="tests/**/*" />
+    <Compile Remove="tests/**/*.cs;CliMessenger.Core/**/*.cs;CliMessenger.Relay/**/*.cs;CliMessenger.Maui/**/*.cs" />
+    <EmbeddedResource Remove="tests/**/*;CliMessenger.Core/**/*;CliMessenger.Relay/**/*;CliMessenger.Maui/**/*" />
+    <None Remove="tests/**/*;CliMessenger.Core/**/*;CliMessenger.Relay/**/*;CliMessenger.Maui/**/*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="CliMessenger.Core\CliMessenger.Core.csproj" />
   </ItemGroup>
 
 </Project>

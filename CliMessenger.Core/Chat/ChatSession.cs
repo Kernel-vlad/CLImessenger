@@ -6,7 +6,7 @@ namespace CliMessenger.Chat;
 
 public sealed class ChatSession : IAsyncDisposable
 {
-    private readonly ChatConnection _connection;
+    private readonly IChatConnection _connection;
     private readonly string _localNick;
     private readonly string _peerNick;
     private readonly object _stateGate = new();
@@ -16,7 +16,7 @@ public sealed class ChatSession : IAsyncDisposable
     private Task? _closeTask;
     private bool _started;
 
-    public ChatSession(ChatConnection connection, string localNick, string peerNick)
+    public ChatSession(IChatConnection connection, string localNick, string peerNick)
     {
         _connection = connection ?? throw new ArgumentNullException(nameof(connection));
         ArgumentException.ThrowIfNullOrWhiteSpace(localNick);

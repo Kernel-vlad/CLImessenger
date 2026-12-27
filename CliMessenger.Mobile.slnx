@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="CliMessenger.Core/CliMessenger.Core.csproj" />
+  <Project Path="CliMessenger.Maui/CliMessenger.Maui.csproj" />
+</Solution>

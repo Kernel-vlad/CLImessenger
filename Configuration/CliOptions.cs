@@ -1,18 +1,34 @@
 using System.Net;
+using CliMessenger.Chat;
 using CliMessenger.Protocol;
 
 namespace CliMessenger.Configuration;
 
-public sealed record CliOptions(bool IsHost, string Nick, int Port, IPAddress Address, string? DataDirectory)
+public sealed record CliOptions(
+    bool IsHost,
+    string Nick,
+    int Port,
+    IPAddress Address,
+    string? DataDirectory,
+    Uri? RelayUri = null,
+    string? RoomName = null)
 {
+    public bool IsRelay => RelayUri is not null;
+
     public const string UsageText = """
         Usage:
-          CliMessenger --host    --nick <name> [--port <port>] [--address <ip>] [--data-dir <path>]
-          CliMessenger --connect --nick <name> [--port <port>] [--address <ip>] [--data-dir <path>]
+          Direct TCP mode (LAN / localhost):
+            CliMessenger --host    --nick <name> [--port <port>] [--address <ip>] [--data-dir <path>]
+            CliMessenger --connect --nick <name> [--port <port>] [--address <ip>] [--data-dir <path>]
+
+          Internet Relay mode (room + password, prompted securely):
+            CliMessenger --relay <wss://url> --room <name> --nick <name> [--data-dir <path>]
 
         Options:
           --host             Listen for a single peer (127.0.0.1 by default).
           --connect          Connect to a host.
+          --relay <url>      WebSocket relay server URL (wss://... or ws://... for local testing).
+          --room <name>      Room name for relay mode (3-64 chars; password is entered interactively).
           --nick <name>      Local nickname (1-32 characters, required).
           --port <port>      TCP port, 1-65535 (default: 5050).
           --address <ip>     IP address to bind/connect to (default: 127.0.0.1).
@@ -32,6 +48,8 @@ public sealed record CliOptions(bool IsHost, string Nick, int Port, IPAddress Ad
         int? port = null;
         string? address = null;
         string? dataDirectory = null;
+        Uri? relayUri = null;
+        string? roomName = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -106,6 +124,36 @@ public sealed record CliOptions(bool IsHost, string Nick, int Port, IPAddress Ad
                     isHost = false;
                     break;
 
+                case "--relay":
+                    if (relayUri is not null)
+                    {
+                        throw new CliArgumentException("Option '--relay' was specified more than once.");
+                    }
+
+                    string rawRelay = TakeValue();
+                    if (!RoomCredentials.TryNormalizeRelayUri(rawRelay, out Uri? parsedRelay, out string relayError))
+                    {
+                        throw new CliArgumentException(relayError);
+                    }
+
+                    relayUri = parsedRelay;
+                    break;
+
+                case "--room":
+                    if (roomName is not null)
+                    {
+                        throw new CliArgumentException("Option '--room' was specified more than once.");
+                    }
+
+                    string rawRoom = TakeValue();
+                    if (!RoomCredentials.TryNormalizeRoomName(rawRoom, out string normalizedRoom, out string roomError))
+                    {
+                        throw new CliArgumentException(roomError);
+                    }
+
+                    roomName = normalizedRoom;
+                    break;
+
                 case "--nick":
                     if (nick is not null)
                     {
@@ -170,14 +218,39 @@ public sealed record CliOptions(bool IsHost, string Nick, int Port, IPAddress Ad
             }
         }
 
-        if (isHost is null)
-        {
-            throw new CliArgumentException("Specify either '--host' or '--connect'.");
-        }
-
         if (nick is null)
         {
             throw new CliArgumentException("Option '--nick' is required.");
+        }
+
+        if (relayUri is not null)
+        {
+            if (isHost is not null)
+            {
+                throw new CliArgumentException("Options '--host' and '--connect' cannot be used with '--relay'. Role is assigned automatically.");
+            }
+
+            if (address is not null || port is not null)
+            {
+                throw new CliArgumentException("Options '--address' and '--port' cannot be used with '--relay'.");
+            }
+
+            if (roomName is null)
+            {
+                throw new CliArgumentException("Option '--room' is required when using '--relay'.");
+            }
+
+            return new CliOptions(false, nick, ProtocolConstants.DefaultPort, IPAddress.Loopback, dataDirectory, relayUri, roomName);
+        }
+
+        if (roomName is not null)
+        {
+            throw new CliArgumentException("Option '--room' can only be used together with '--relay'.");
+        }
+
+        if (isHost is null)
+        {
+            throw new CliArgumentException("Specify '--host', '--connect', or '--relay'.");
         }
 
         IPAddress finalAddress = address is null ? IPAddress.Loopback : IPAddress.Parse(address);

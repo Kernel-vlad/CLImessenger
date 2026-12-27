@@ -20,4 +20,20 @@ public static class TcpChatTransport
             throw;
         }
     }
+
+    public static async Task<ChatConnection> ConnectAsync(string host, int port, CancellationToken cancellationToken)
+    {
+        var client = new TcpClient();
+        try
+        {
+            await client.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
+            client.NoDelay = true;
+            return new ChatConnection(client);
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
 }

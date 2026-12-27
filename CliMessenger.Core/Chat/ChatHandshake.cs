@@ -7,7 +7,7 @@ namespace CliMessenger.Chat;
 public static class ChatHandshake
 {
     public static async Task<string> RunHostAsync(
-        ChatConnection connection,
+        IChatConnection connection,
         string localNick,
         CancellationToken cancellationToken)
     {
@@ -90,7 +90,7 @@ public static class ChatHandshake
     }
 
     public static async Task<string> RunClientAsync(
-        ChatConnection connection,
+        IChatConnection connection,
         string localNick,
         CancellationToken cancellationToken)
     {
@@ -171,7 +171,7 @@ public static class ChatHandshake
     }
 
     private static async Task TrySendErrorAsync(
-        ChatConnection connection,
+        IChatConnection connection,
         string from,
         string message,
         CancellationToken cancellationToken)

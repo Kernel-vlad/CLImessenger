@@ -2,5 +2,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/CliMessenger.Tests/CliMessenger.Tests.csproj" />
   </Folder>
+  <Project Path="CliMessenger.Core/CliMessenger.Core.csproj" />
+  <Project Path="CliMessenger.Relay/CliMessenger.Relay.csproj" />
   <Project Path="CliMessenger.csproj" />
 </Solution>

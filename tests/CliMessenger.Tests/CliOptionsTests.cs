@@ -46,6 +46,21 @@ public class CliOptionsTests
         Assert.Equal(IPAddress.Any, options.Address);
     }
 
+    [Fact]
+    public void Parse_RelayMode()
+    {
+        CliOptions options = CliOptions.Parse([
+            "--relay", "https://my-relay.example.com",
+            "--room", "  My-Room  ",
+            "--nick", "Alice",
+        ]);
+
+        Assert.True(options.IsRelay);
+        Assert.Equal("wss://my-relay.example.com/ws/room", options.RelayUri!.ToString());
+        Assert.Equal("my-room", options.RoomName);
+        Assert.Equal("Alice", options.Nick);
+    }
+
     public static TheoryData<string[]> InvalidArguments => new()
     {
         Array.Empty<string>(),
@@ -65,6 +80,12 @@ public class CliOptionsTests
         new[] { "--host=1", "--nick", "Alice" },
         new[] { "--host", "--nick= " },
         new[] { "--host", "--nick", new string('a', 33) },
+        new[] { "--relay", "wss://relay.example.com", "--nick", "Alice" },
+        new[] { "--room", "friends", "--nick", "Alice", "--host" },
+        new[] { "--relay", "wss://relay.example.com", "--room", "friends", "--nick", "Alice", "--host" },
+        new[] { "--relay", "wss://relay.example.com", "--room", "friends", "--nick", "Alice", "--port", "5050" },
+        new[] { "--relay", "ftp://relay.example.com", "--room", "friends", "--nick", "Alice" },
+        new[] { "--relay", "wss://relay.example.com", "--room", "ab", "--nick", "Alice" },
     };
 
     [Theory]

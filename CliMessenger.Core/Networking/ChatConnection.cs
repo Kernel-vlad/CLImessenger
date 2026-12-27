@@ -4,7 +4,7 @@ using CliMessenger.Protocol;
 
 namespace CliMessenger.Networking;
 
-public sealed class ChatConnection : IAsyncDisposable
+public sealed class ChatConnection : IChatConnection
 {
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
