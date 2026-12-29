@@ -3,6 +3,11 @@ using System.Text;
 using CliMessenger.Chat;
 using CliMessenger.Protocol;
 using CliMessenger.Relay;
+using CliMessenger.Relay.Api;
+using CliMessenger.Relay.Data;
+using CliMessenger.Relay.Services;
+using CliMessenger.V2;
+using Microsoft.EntityFrameworkCore;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -12,9 +17,35 @@ if (int.TryParse(portEnv, out int envPort) && envPort is > 0 and <= 65535)
     builder.WebHost.UseUrls($"http://0.0.0.0:{envPort}");
 }
 
+string? databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL")
+    ?? builder.Configuration.GetConnectionString("Default");
+
+builder.Services.AddDbContext<MessengerDbContext>(options =>
+{
+    if (!string.IsNullOrWhiteSpace(databaseUrl))
+    {
+        string npgsqlConnection = DatabaseUrlHelper.ToNpgsqlConnectionString(databaseUrl);
+        options.UseNpgsql(npgsqlConnection);
+    }
+    else
+    {
+        options.UseSqlite("Data Source=climessenger.db");
+    }
+});
+
 builder.Services.AddSingleton<RoomRegistry>();
+builder.Services.AddSingleton<ConnectionHub>();
+builder.Services.AddSingleton<AuthRateLimiter>();
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<MessengerService>();
 
 WebApplication app = builder.Build();
+
+using (IServiceScope scope = app.Services.CreateScope())
+{
+    MessengerDbContext db = scope.ServiceProvider.GetRequiredService<MessengerDbContext>();
+    await db.Database.EnsureCreatedAsync();
+}
 
 app.UseWebSockets(new WebSocketOptions
 {
@@ -23,6 +54,10 @@ app.UseWebSockets(new WebSocketOptions
 
 app.MapGet("/health", () => Results.Text("ok", "text/plain"));
 
+// v2 API + multiplexed WebSocket
+app.MapMessengerV2();
+
+// Legacy v1 room relay endpoint
 app.Map(ProtocolConstants.RelayWebSocketPath, async (HttpContext context, RoomRegistry registry) =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
