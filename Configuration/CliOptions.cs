@@ -1,6 +1,7 @@
 using System.Net;
 using CliMessenger.Chat;
 using CliMessenger.Protocol;
+using CliMessenger.V2;
 
 namespace CliMessenger.Configuration;
 
@@ -11,25 +12,31 @@ public sealed record CliOptions(
     IPAddress Address,
     string? DataDirectory,
     Uri? RelayUri = null,
-    string? RoomName = null)
+    string? RoomName = null,
+    Uri? ServerUri = null)
 {
     public bool IsRelay => RelayUri is not null;
+    public bool IsV2Server => ServerUri is not null;
 
     public const string UsageText = """
         Usage:
+          Account & Multi-chat mode (v2):
+            CliMessenger --server <https://url>
+
           Direct TCP mode (LAN / localhost):
             CliMessenger --host    --nick <name> [--port <port>] [--address <ip>] [--data-dir <path>]
             CliMessenger --connect --nick <name> [--port <port>] [--address <ip>] [--data-dir <path>]
 
-          Internet Relay mode (room + password, prompted securely):
+          Legacy Relay room mode (v1):
             CliMessenger --relay <wss://url> --room <name> --nick <name> [--data-dir <path>]
 
         Options:
+          --server <url>     Connect to a v2 messenger server (accounts, DMs, groups).
           --host             Listen for a single peer (127.0.0.1 by default).
           --connect          Connect to a host.
           --relay <url>      WebSocket relay server URL (wss://... or ws://... for local testing).
           --room <name>      Room name for relay mode (3-64 chars; password is entered interactively).
-          --nick <name>      Local nickname (1-32 characters, required).
+          --nick <name>      Local nickname (1-32 characters, required for TCP/relay modes).
           --port <port>      TCP port, 1-65535 (default: 5050).
           --address <ip>     IP address to bind/connect to (default: 127.0.0.1).
           --data-dir <path>  Directory for local JSONL chat history.
@@ -50,6 +57,7 @@ public sealed record CliOptions(
         string? dataDirectory = null;
         Uri? relayUri = null;
         string? roomName = null;
+        Uri? serverUri = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -122,6 +130,34 @@ public sealed record CliOptions(
                     }
 
                     isHost = false;
+                    break;
+
+                case "--server":
+                    if (serverUri is not null)
+                    {
+                        throw new CliArgumentException("Option '--server' was specified more than once.");
+                    }
+
+                    string rawServer = TakeValue().Trim();
+                    if (!rawServer.Contains("://", StringComparison.Ordinal))
+                    {
+                        rawServer = "https://" + rawServer;
+                    }
+
+                    if (!Uri.TryCreate(rawServer, UriKind.Absolute, out Uri? parsedServer))
+                    {
+                        throw new CliArgumentException($"Invalid server URL: '{rawServer}'.");
+                    }
+
+                    try
+                    {
+                        serverUri = MessengerApiClient.NormalizeHttpBaseUri(parsedServer);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        throw new CliArgumentException(ex.Message);
+                    }
+
                     break;
 
                 case "--relay":
@@ -216,6 +252,16 @@ public sealed record CliOptions(
                 default:
                     throw new CliArgumentException($"Unknown argument: '{argument}'.");
             }
+        }
+
+        if (serverUri is not null)
+        {
+            if (isHost is not null || relayUri is not null || roomName is not null || address is not null || port is not null)
+            {
+                throw new CliArgumentException("Option '--server' cannot be combined with '--host', '--connect', '--relay', '--room', '--address', or '--port'.");
+            }
+
+            return new CliOptions(false, string.Empty, ProtocolConstants.DefaultPort, IPAddress.Loopback, dataDirectory, ServerUri: serverUri);
         }
 
         if (nick is null)

@@ -11,7 +11,7 @@ public partial class App : Application
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
-        var window = new Window(new NavigationPage(new ConnectPage())
+        var window = new Window(new NavigationPage(new AuthPage())
         {
             BarBackgroundColor = Color.FromArgb("#1D4ED8"),
             BarTextColor = Colors.White,

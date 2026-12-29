@@ -61,6 +61,15 @@ public class CliOptionsTests
         Assert.Equal("Alice", options.Nick);
     }
 
+    [Fact]
+    public void Parse_V2ServerMode()
+    {
+        CliOptions options = CliOptions.Parse(["--server", "climessenger.onrender.com"]);
+
+        Assert.True(options.IsV2Server);
+        Assert.Equal("https://climessenger.onrender.com/", options.ServerUri!.ToString());
+    }
+
     public static TheoryData<string[]> InvalidArguments => new()
     {
         Array.Empty<string>(),

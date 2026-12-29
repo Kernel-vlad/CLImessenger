@@ -4,54 +4,75 @@ namespace CliMessenger.Maui.Services;
 
 public static class AppSettings
 {
-    private const string KeyNick = "climes.nick";
-    private const string KeyUseRelay = "climes.useRelay";
-    private const string KeyRelayUrl = "climes.relayUrl";
-    private const string KeyRoomName = "climes.roomName";
-    private const string KeyDirectHost = "climes.directHost";
-    private const string KeyDirectPort = "climes.directPort";
-    private const string KeyDirectIsHost = "climes.directIsHost";
+    public const string DefaultServerUrl = "https://climessenger.onrender.com";
 
-    public static string Nick
+    private const string KeyServerUrl = "climes.v2.serverUrl";
+    private const string KeyLastUsername = "climes.v2.lastUsername";
+    private const string KeyAccessTokenFallback = "climes.v2.tokenFallback";
+    private const string SecureTokenKey = "climes.v2.accessToken";
+
+    public static string ServerUrl
     {
-        get => Preferences.Default.Get(KeyNick, string.Empty);
-        set => Preferences.Default.Set(KeyNick, value);
+        get => Preferences.Default.Get(KeyServerUrl, DefaultServerUrl);
+        set => Preferences.Default.Set(KeyServerUrl, value);
     }
 
-    public static bool UseRelay
+    public static string LastUsername
     {
-        get => Preferences.Default.Get(KeyUseRelay, true);
-        set => Preferences.Default.Set(KeyUseRelay, value);
+        get => Preferences.Default.Get(KeyLastUsername, string.Empty);
+        set => Preferences.Default.Set(KeyLastUsername, value);
     }
 
-    public static string RelayUrl
+    public static async Task<string?> GetAccessTokenAsync()
     {
-        get => Preferences.Default.Get(KeyRelayUrl, string.Empty);
-        set => Preferences.Default.Set(KeyRelayUrl, value);
+        try
+        {
+            string? token = await SecureStorage.Default.GetAsync(SecureTokenKey);
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                return token;
+            }
+        }
+        catch
+        {
+            // Unpackaged Windows builds can throw when SecureStorage requires package identity.
+        }
+
+        string fallback = Preferences.Default.Get(KeyAccessTokenFallback, string.Empty);
+        return string.IsNullOrWhiteSpace(fallback) ? null : fallback;
     }
 
-    // Room name is persisted for convenience; room password is NEVER persisted.
-    public static string RoomName
+    public static async Task SetAccessTokenAsync(string? token)
     {
-        get => Preferences.Default.Get(KeyRoomName, string.Empty);
-        set => Preferences.Default.Set(KeyRoomName, value);
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            ClearAccessToken();
+            return;
+        }
+
+        try
+        {
+            await SecureStorage.Default.SetAsync(SecureTokenKey, token);
+            Preferences.Default.Remove(KeyAccessTokenFallback);
+            return;
+        }
+        catch
+        {
+            // Fallback for unpackaged Windows only.
+            Preferences.Default.Set(KeyAccessTokenFallback, token);
+        }
     }
 
-    public static string DirectHost
+    public static void ClearAccessToken()
     {
-        get => Preferences.Default.Get(KeyDirectHost, "127.0.0.1");
-        set => Preferences.Default.Set(KeyDirectHost, value);
-    }
+        try
+        {
+            SecureStorage.Default.Remove(SecureTokenKey);
+        }
+        catch
+        {
+        }
 
-    public static int DirectPort
-    {
-        get => Preferences.Default.Get(KeyDirectPort, ProtocolConstants.DefaultPort);
-        set => Preferences.Default.Set(KeyDirectPort, value);
-    }
-
-    public static bool DirectIsHost
-    {
-        get => Preferences.Default.Get(KeyDirectIsHost, false);
-        set => Preferences.Default.Set(KeyDirectIsHost, value);
+        Preferences.Default.Remove(KeyAccessTokenFallback);
     }
 }

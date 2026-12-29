@@ -43,6 +43,11 @@ public static class Program
         IChatConnection? unownedConnection = null;
         try
         {
+            if (options.IsV2Server)
+            {
+                return await V2ConsoleClient.RunAsync(options.ServerUri!, shutdownCts.Token).ConfigureAwait(false);
+            }
+
             ConnectedPeer connected;
 
             if (options.IsRelay)
